@@ -15,12 +15,8 @@ function AuthShell({ children }) {
                 <Logo subtitle="Your AI study desk" light />
 
                 <div className="auth-hero-copy">
-                    <span className="hand auth-hand">pssst… exams are coming ✎</span>
-                    <h1>
-                        Read less.
-                        <br />
-                        <em>Understand</em> more.
-                    </h1>
+                    <span className="auth-hand">Exams are coming</span>
+                    <h1>Read less. Understand more.</h1>
                     <p>
                         Upload lecture notes, textbooks and question papers.
                         IntelliDocs turns them into revision notes, viva prep
