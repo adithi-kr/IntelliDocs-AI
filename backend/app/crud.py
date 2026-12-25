@@ -5,10 +5,6 @@ from app.models.user import User
 
 
 def create_document(db: Session, data: dict):
-    tags = data.get("tags") or []
-    if isinstance(tags, str):
-        tags = [t.strip() for t in tags.split(",")]
-
     document = Document(
         user_id=data["user_id"],
         filename=data["filename"],
@@ -19,12 +15,29 @@ def create_document(db: Session, data: dict):
         key_points=data["key_points"],
         viva_questions=data["viva_questions"],
         mcqs=data["mcqs"],
-        tags=",".join(str(t).strip() for t in tags if str(t).strip()),
+        tags=",".join(data["tags"]),
         pages=data["pages"],
         content=data["content"],
     )
 
     db.add(document)
+    db.commit()
+    db.refresh(document)
+    return document
+
+
+def update_study_pack(db: Session, document, pack: dict):
+    """Save newly generated sections. Failed (empty) ones never replace old text."""
+    if pack.get("summary"):
+        document.summary = pack["summary"]
+        document.category = pack["category"]
+        document.subject = pack["subject"]
+        document.tags = ",".join(pack["tags"])
+
+    for name in ("notes", "key_points", "viva_questions", "mcqs"):
+        if pack.get(name):
+            setattr(document, name, pack[name])
+
     db.commit()
     db.refresh(document)
     return document
@@ -48,15 +61,14 @@ def get_document_by_id(db: Session, document_id: int, user_id: int):
 
 
 def search_documents(db: Session, keyword: str, user_id: int):
-    pattern = f"%{keyword}%"
     return (
         db.query(Document)
         .filter(Document.user_id == user_id)
         .filter(
-            Document.filename.ilike(pattern)
-            | Document.category.ilike(pattern)
-            | Document.subject.ilike(pattern)
-            | Document.tags.ilike(pattern)
+            Document.filename.icontains(keyword, autoescape=True)
+            | Document.category.icontains(keyword, autoescape=True)
+            | Document.subject.icontains(keyword, autoescape=True)
+            | Document.tags.icontains(keyword, autoescape=True)
         )
         .order_by(Document.id.desc())
         .all()

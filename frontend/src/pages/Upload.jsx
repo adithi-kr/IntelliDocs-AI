@@ -95,16 +95,19 @@ function Upload() {
                     {status === "done" && result ? (
                         <div className="upload-success">
                             <div className="success-stamp"><i className="bi bi-check2"></i></div>
-                            <h2>Your study pack is ready!</h2>
+                            <h2>{result.ai_status === "offline" ? "Your PDF is saved" : "Your study pack is ready!"}</h2>
                             <p>
                                 <strong>{result.document.filename}</strong> · {result.document.pages} pages ·{" "}
                                 {result.document.subject}
                             </p>
 
-                            {result.ai_status === "offline" && (
+                            {result.ai_status !== "ok" && (
                                 <div className="notice notice-warn">
                                     <i className="bi bi-exclamation-triangle"></i>
-                                    The AI didn't respond, so some sections may be empty. You can still chat with the document later.
+                                    {result.ai_status === "offline"
+                                        ? "The AI didn't respond, so the study pack is empty for now."
+                                        : "The AI missed some sections."}{" "}
+                                    Open the study pack and press “Try again” to fill them in. You don't need to upload again.
                                 </div>
                             )}
 

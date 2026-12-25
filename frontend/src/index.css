@@ -325,6 +325,15 @@ code {
     margin-top: 1px;
 }
 
+.notice-action {
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.notice-action button {
+    margin-left: auto;
+}
+
 .notice-error {
     background: var(--rust-soft);
     color: var(--rust);

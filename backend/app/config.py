@@ -10,13 +10,20 @@ DATABASE_URL = os.getenv(
     f"sqlite:///{os.path.join(BASE_DIR, 'intellidocs.db')}"
 )
 
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
-DOWNLOAD_DIR = os.path.join(BASE_DIR, "downloads")
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
+DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR", os.path.join(BASE_DIR, "downloads"))
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-SECRET_KEY = os.getenv("SECRET_KEY", "intellidocs_secret_key_change_me")
+# Signs login tokens. Anyone who knows it can log in as any user, so there is
+# no default: the app won't start without a private one.
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if len(SECRET_KEY) < 32 or SECRET_KEY == "intellidocs_secret_key_change_me":
+    raise RuntimeError(
+        "Set a private SECRET_KEY (at least 32 characters) in backend/.env. Create one with: "
+        "python -c \"import secrets; print('SECRET_KEY=' + secrets.token_hex(32))\""
+    )
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "720"))
 

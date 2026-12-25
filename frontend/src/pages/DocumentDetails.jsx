@@ -150,6 +150,7 @@ function DocumentDetails() {
     const active = tabs.some((t) => t.id === hashTab) ? hashTab : "summary";
     const setActive = (tabId) => navigate({ hash: tabId }, { replace: true });
     const [downloading, setDownloading] = useState(false);
+    const [rebuilding, setRebuilding] = useState(false);
 
     useEffect(() => {
         setLoading(true);
@@ -179,6 +180,21 @@ function DocumentDetails() {
         }
     };
 
+    const regenerate = async (everything) => {
+        if (everything && !window.confirm("Write the whole study pack again? This replaces the current notes, viva cards and quiz.")) return;
+
+        setRebuilding(true);
+        setError("");
+        try {
+            const res = await api.post(`/documents/${doc.id}/regenerate`, null, { params: { everything } });
+            setDoc(res.data);
+        } catch (err) {
+            setError(errorMessage(err, "Couldn't update the study pack."));
+        } finally {
+            setRebuilding(false);
+        }
+    };
+
     if (loading) {
         return (
             <DashboardLayout>
@@ -203,6 +219,7 @@ function DocumentDetails() {
         );
     }
 
+    const missing = doc.missing_sections || [];
     const tags = (doc.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
 
     const content = {
@@ -241,12 +258,31 @@ function DocumentDetails() {
                     <button className="btn-paper" onClick={downloadNotes} disabled={downloading}>
                         {downloading ? <><span className="spinner" /> Preparing…</> : <><i className="bi bi-download"></i> Download notes PDF</>}
                     </button>
+                    <button className="btn-paper" onClick={() => regenerate(true)} disabled={rebuilding}>
+                        {rebuilding ? <><span className="spinner" /> Writing…</> : <><i className="bi bi-arrow-repeat"></i> Rebuild</>}
+                    </button>
                 </div>
             </header>
 
             {error && (
                 <div className="notice notice-error mb-3" role="alert">
                     <i className="bi bi-exclamation-circle"></i> {error}
+                </div>
+            )}
+
+            {missing.length > 0 && (
+                <div className="notice notice-warn notice-action">
+                    <i className="bi bi-exclamation-triangle"></i>
+                    <span>The AI couldn't write {missing.length === 1 ? "one section" : `${missing.length} sections`} of this study pack.</span>
+                    <button className="btn-paper btn-sm" onClick={() => regenerate(false)} disabled={rebuilding}>
+                        {rebuilding ? "Writing…" : "Try again"}
+                    </button>
+                </div>
+            )}
+
+            {doc.coverage_note && (
+                <div className="notice notice-warn">
+                    <i className="bi bi-info-circle"></i> {doc.coverage_note}
                 </div>
             )}
 

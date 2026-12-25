@@ -13,6 +13,34 @@ const suggestions = [
     { icon: "bi-lightbulb", text: "Explain the hardest concept with an example" },
 ];
 
+/** The pages an answer came from. Tap one to read the original text. */
+function Sources({ sources }) {
+    const [open, setOpen] = useState(null);
+    const current = sources.find((s) => s.page === open);
+
+    return (
+        <div className="message-sources">
+            <span>From</span>
+            {sources.map(({ page }) => (
+                <button
+                    key={page}
+                    type="button"
+                    className={`source-chip ${open === page ? "active" : ""}`}
+                    aria-expanded={open === page}
+                    onClick={() => setOpen(open === page ? null : page)}
+                >
+                    Page {page}
+                </button>
+            ))}
+            {current && (
+                <blockquote>
+                    {current.passages.map((text, i) => <p key={i}>{text}</p>)}
+                </blockquote>
+            )}
+        </div>
+    );
+}
+
 function Chat() {
     const { username } = getUser();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -58,9 +86,11 @@ function Chat() {
         try {
             const res = await api.post(`/documents/${selectedDocument}/chat`, {
                 question: userQuestion,
-                history,
+                history: history
+                    .filter((m) => !m.error)
+                    .map(({ role, content }) => ({ role, content })),
             });
-            setMessages([...next, { role: "ai", content: res.data.answer }]);
+            setMessages([...next, { role: "ai", content: res.data.answer, sources: res.data.sources }]);
         } catch (err) {
             setMessages([
                 ...next,
@@ -91,7 +121,7 @@ function Chat() {
                         <p>Ask questions about any document in your library.</p>
                     </div>
                     {messages.length > 0 && (
-                        <button className="btn-paper" onClick={() => setMessages([])}>
+                        <button className="btn-paper" onClick={() => setMessages([])} disabled={loading}>
                             <i className="bi bi-eraser"></i> New chat
                         </button>
                     )}
@@ -103,6 +133,7 @@ function Chat() {
                         value={selectedDocument}
                         onChange={(e) => selectDocument(e.target.value)}
                         aria-label="Choose a document"
+                        disabled={loading}
                     >
                         <option value="">Choose a document to study…</option>
                         {documents.map((doc) => (
@@ -162,6 +193,7 @@ function Chat() {
                                     <div className="message-bubble">
                                         <span className="message-who">{m.role === "user" ? "You" : "AI Tutor"}</span>
                                         {m.role === "user" ? <p>{m.content}</p> : <FormattedText text={m.content} />}
+                                        {m.sources?.length > 0 && <Sources sources={m.sources} />}
                                     </div>
                                 </div>
                             ))
@@ -194,6 +226,7 @@ function Chat() {
                             placeholder={selectedDocument ? "Ask anything about this document…" : "Choose a document first…"}
                             disabled={!selectedDocument}
                             rows={1}
+                            maxLength={2000}
                             aria-label="Your question"
                         />
                         <button

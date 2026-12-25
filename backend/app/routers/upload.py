@@ -3,7 +3,6 @@ import shutil
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pypdf.errors import PdfReadError
 from sqlalchemy.orm import Session
 
 from app.config import MAX_UPLOAD_MB, UPLOAD_DIR
@@ -11,17 +10,17 @@ from app.core.deps import get_current_user
 from app.crud import create_document
 from app.database import get_db
 from app.models.user import User
-from app.routers.documents import serialize, stored_file_path
-from app.services.openrouter_service import (
-    generate_key_points,
-    generate_mcqs,
-    generate_notes,
-    generate_summary,
-    generate_viva,
-)
+from app.routers.documents import missing_sections, serialize, stored_file_path
+from app.services.openrouter_service import SECTIONS, generate_study_pack
 from app.services.pdf_parser import extract_text_from_pdf
 
 router = APIRouter(tags=["upload"])
+
+
+def safe_filename(name: str) -> str:
+    """Drop any folder part and keep the name short enough for the disk."""
+    stem, extension = os.path.splitext(os.path.basename(name).strip())
+    return stem.encode()[:200].decode(errors="ignore") + extension
 
 
 # A plain `def` (not `async def`) so FastAPI runs this in a worker thread —
@@ -32,8 +31,7 @@ def upload_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    # basename() stops names like "../../evil.pdf" escaping the uploads folder
-    filename = os.path.basename(file.filename or "").strip()
+    filename = safe_filename(file.filename or "")
 
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are supported.")
@@ -49,37 +47,26 @@ def upload_document(
 
         try:
             pdf_data = extract_text_from_pdf(temp_path)
-        except (PdfReadError, ValueError, OSError):
+        except Exception:  # broken PDFs can fail in many different ways
             raise HTTPException(400, "This file isn't a readable PDF.")
 
-        text = pdf_data["text"].strip()
+        text = pdf_data["text"]
         pages = pdf_data["pages"]
 
-        if not text:
+        if not text.strip():
             raise HTTPException(
                 400,
                 "No text could be read from this PDF (it may be a scanned image).",
             )
 
-        summary = generate_summary(text)
-        notes = generate_notes(text)
-        key_points = generate_key_points(text)
-        mcqs = generate_mcqs(text)
-        viva = generate_viva(text)
+        pack = generate_study_pack(text)
 
         document = create_document(
             db,
             {
                 "user_id": user.id,
                 "filename": filename,
-                "category": summary.get("category") or "Education",
-                "subject": summary.get("subject") or "Unknown",
-                "summary": summary.get("summary", ""),
-                "notes": notes,
-                "key_points": key_points,
-                "viva_questions": viva,
-                "mcqs": mcqs,
-                "tags": summary.get("tags", []),
+                **pack,
                 "pages": pages,
                 "content": text,
             },
@@ -88,11 +75,14 @@ def upload_document(
         # Store as "<id>_<name>" so two uploads with the same name never clash
         os.replace(temp_path, stored_file_path(document))
 
-        ai_ok = bool(summary.get("summary") or notes)
+        missing = len(missing_sections(document))
+        ai_status = (
+            "ok" if not missing else "offline" if missing == len(SECTIONS) else "partial"
+        )
 
         return {
             "document": serialize(document),
-            "ai_status": "ok" if ai_ok else "offline",
+            "ai_status": ai_status,
         }
 
     finally:
