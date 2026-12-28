@@ -367,3 +367,73 @@
         flex: 1;
     }
 }
+
+/* ---------- Study pack progress ---------- */
+
+.job-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.job-steps .done {
+    color: var(--sage);
+    font-weight: 700;
+}
+
+.section-writing {
+    text-align: center;
+    padding: 40px 10px;
+    color: var(--ink-soft);
+}
+
+/* ---------- Revision ---------- */
+
+.quiz-source {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.accuracy {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+}
+
+.accuracy li {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 150px;
+    gap: 14px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.accuracy a {
+    overflow-wrap: anywhere;
+}
+
+.accuracy-bar {
+    height: 10px;
+    border-radius: 5px;
+    background: var(--caramel-soft);
+    overflow: hidden;
+}
+
+.accuracy-bar span {
+    display: block;
+    height: 100%;
+    background: var(--brown);
+}
+
+@media (max-width: 700px) {
+    .accuracy li {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+}

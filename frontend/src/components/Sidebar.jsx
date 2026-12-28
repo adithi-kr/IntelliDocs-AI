@@ -6,6 +6,7 @@ const menuItems = [
     { name: "Study Desk", path: "/dashboard", icon: "bi-house-heart" },
     { name: "Upload Notes", path: "/upload", icon: "bi-cloud-arrow-up" },
     { name: "My Library", path: "/documents", icon: "bi-bookshelf" },
+    { name: "Revision", path: "/revision", icon: "bi-arrow-repeat" },
     { name: "Ask AI Tutor", path: "/chat", icon: "bi-chat-square-quote" },
     { name: "Settings", path: "/settings", icon: "bi-sliders" },
 ];

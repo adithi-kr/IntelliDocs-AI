@@ -309,3 +309,40 @@
         padding: 16px;
     }
 }
+
+/* ---------- Search inside PDFs ---------- */
+
+.passage-results {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0 28px;
+    padding: 0;
+    list-style: none;
+}
+
+.passage-results a {
+    display: block;
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.passage-results a:hover {
+    border-color: var(--caramel);
+}
+
+.passage-results p {
+    margin: 4px 0 0;
+    color: var(--ink-soft);
+}
+
+.passage-results mark {
+    background: var(--mustard-soft);
+    color: var(--ink);
+    padding: 0 2px;
+    border-radius: 3px;
+    font-weight: 700;
+}

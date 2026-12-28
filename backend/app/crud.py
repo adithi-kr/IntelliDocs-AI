@@ -1,42 +1,55 @@
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, load_only
 
 from app.models import Document
 from app.models.user import User
 
-
-def create_document(db: Session, data: dict):
-    tags = data.get("tags") or []
-    if isinstance(tags, str):
-        tags = [t.strip() for t in tags.split(",")]
-
-    document = Document(
-        user_id=data["user_id"],
-        filename=data["filename"],
-        category=data["category"],
-        subject=data["subject"],
-        summary=data["summary"],
-        notes=data["notes"],
-        key_points=data["key_points"],
-        viva_questions=data["viva_questions"],
-        mcqs=data["mcqs"],
-        tags=",".join(str(t).strip() for t in tags if str(t).strip()),
-        pages=data["pages"],
-        content=data["content"],
-    )
-
-    db.add(document)
-    db.commit()
-    db.refresh(document)
-    return document
+# A document's text and notes can be 100,000s of characters, so lists skip them
+LIST_COLUMNS = (
+    Document.id, Document.filename, Document.category, Document.subject,
+    Document.summary, Document.tags, Document.pages,
+)
 
 
-def get_documents(db: Session, user_id: int):
-    return (
-        db.query(Document)
-        .filter(Document.user_id == user_id)
-        .order_by(Document.id.desc())
-        .all()
-    )
+def list_documents(
+    db: Session, user_id: int, keyword: str = "", subject: str = "", limit: int = 50, offset: int = 0
+):
+    """One page of documents, newest first, and how many there are in total."""
+    query = select(Document).where(Document.user_id == user_id)
+    if subject:
+        query = query.where(func.coalesce(Document.subject, "General") == subject)
+    if keyword:
+        query = query.where(
+            Document.filename.icontains(keyword, autoescape=True)
+            | Document.category.icontains(keyword, autoescape=True)
+            | Document.subject.icontains(keyword, autoescape=True)
+            | Document.tags.icontains(keyword, autoescape=True)
+        )
+    total = db.scalar(select(func.count()).select_from(query.with_only_columns(Document.id).subquery()))
+    page = db.scalars(
+        query.options(load_only(*LIST_COLUMNS)).order_by(Document.id.desc()).limit(limit).offset(offset)
+    ).all()
+    return page, total
+
+
+def list_subjects(db: Session, user_id: int) -> list[str]:
+    subject = func.coalesce(Document.subject, "General")
+    return list(db.scalars(
+        select(subject).where(Document.user_id == user_id).group_by(subject).order_by(func.lower(subject))
+    ))
+
+
+def count_documents(db: Session, user_id: int) -> dict:
+    """The dashboard totals, in one query."""
+    row = db.execute(
+        select(
+            func.count(Document.id),
+            func.count(Document.subject.distinct()),
+            func.count(Document.category.distinct()),
+            func.coalesce(func.sum(Document.pages), 0),
+        ).where(Document.user_id == user_id)
+    ).one()
+    return dict(zip(("documents", "subjects", "categories", "pages"), row))
 
 
 def get_document_by_id(db: Session, document_id: int, user_id: int):
@@ -45,27 +58,6 @@ def get_document_by_id(db: Session, document_id: int, user_id: int):
         .filter(Document.id == document_id, Document.user_id == user_id)
         .first()
     )
-
-
-def search_documents(db: Session, keyword: str, user_id: int):
-    pattern = f"%{keyword}%"
-    return (
-        db.query(Document)
-        .filter(Document.user_id == user_id)
-        .filter(
-            Document.filename.ilike(pattern)
-            | Document.category.ilike(pattern)
-            | Document.subject.ilike(pattern)
-            | Document.tags.ilike(pattern)
-        )
-        .order_by(Document.id.desc())
-        .all()
-    )
-
-
-def delete_document(db: Session, document):
-    db.delete(document)
-    db.commit()
 
 
 def get_user_by_email(db: Session, email: str):

@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import api, { errorMessage } from "../api/api";
 import DashboardLayout from "../layouts/DashboardLayout";
+import QuizCard from "../components/QuizCard";
 import FormattedText, { Inline } from "../components/FormattedText";
 import { parseMCQs, parseViva } from "../utils/parsers";
 import "../styles/DocumentDetails.css";
 
 const tabs = [
-    { id: "summary", icon: "bi-stars", title: "Summary" },
-    { id: "notes", icon: "bi-journal-text", title: "Study Notes" },
-    { id: "keypoints", icon: "bi-key", title: "Key Points" },
-    { id: "viva", icon: "bi-mic", title: "Viva Cards" },
-    { id: "mcqs", icon: "bi-ui-checks", title: "MCQ Quiz" },
+    { id: "summary", section: "summary", icon: "bi-stars", title: "Summary" },
+    { id: "notes", section: "notes", icon: "bi-journal-text", title: "Study Notes" },
+    { id: "keypoints", section: "key_points", icon: "bi-key", title: "Key Points" },
+    { id: "viva", section: "viva_questions", icon: "bi-mic", title: "Viva Cards" },
+    { id: "mcqs", section: "mcqs", icon: "bi-ui-checks", title: "MCQ Quiz" },
 ];
+
+const POLL_MS = 2500;
 
 function VivaCards({ text }) {
     const cards = useMemo(() => parseViva(text), [text]);
@@ -59,6 +62,36 @@ function VivaCards({ text }) {
     );
 }
 
+function Quiz({ cards }) {
+    const [round, setRound] = useState(0);
+    const [score, setScore] = useState({ right: 0, answered: 0 });
+
+    return (
+        <>
+            <div className="panel-toolbar">
+                <span>
+                    Score: <strong>{score.right}</strong> / {score.answered} answered · {cards.length} questions
+                </span>
+                <button className="btn-paper btn-sm" onClick={() => { setRound(round + 1); setScore({ right: 0, answered: 0 }); }}>
+                    <i className="bi bi-arrow-counterclockwise"></i> Start again
+                </button>
+            </div>
+            <div className="mcq-list">
+                {cards.map((card, i) => (
+                    <QuizCard
+                        key={`${round}-${card.id}`}
+                        card={card}
+                        number={i + 1}
+                        onAnswered={(correct) =>
+                            setScore((s) => ({ right: s.right + correct, answered: s.answered + 1 }))}
+                    />
+                ))}
+            </div>
+        </>
+    );
+}
+
+/** Quizzes made before answers were saved. Rebuilding the pack replaces them. */
 function McqQuiz({ text }) {
     const questions = useMemo(() => parseMCQs(text), [text]);
     const [picked, setPicked] = useState({});
@@ -150,15 +183,28 @@ function DocumentDetails() {
     const active = tabs.some((t) => t.id === hashTab) ? hashTab : "summary";
     const setActive = (tabId) => navigate({ hash: tabId }, { replace: true });
     const [downloading, setDownloading] = useState(false);
+    const [starting, setStarting] = useState(false);
+
+    const load = useCallback(
+        () => api.get(`/documents/${id}`).then((res) => setDoc(res.data)),
+        [id]
+    );
 
     useEffect(() => {
         setLoading(true);
         setError("");
-        api.get(`/documents/${id}`)
-            .then((res) => setDoc(res.data))
+        load()
             .catch((err) => setError(errorMessage(err, "Couldn't load this document.")))
             .finally(() => setLoading(false));
-    }, [id]);
+    }, [load]);
+
+    // While the AI is writing, look for finished sections every few seconds
+    const writing = !!doc?.job?.active;
+    useEffect(() => {
+        if (!writing) return undefined;
+        const timer = setInterval(() => load().catch(() => {}), POLL_MS);
+        return () => clearInterval(timer);
+    }, [writing, load]);
 
     const downloadNotes = async () => {
         setDownloading(true);
@@ -176,6 +222,21 @@ function DocumentDetails() {
             setError(errorMessage(err, "Couldn't create the PDF."));
         } finally {
             setDownloading(false);
+        }
+    };
+
+    const regenerate = async (everything) => {
+        if (everything && !window.confirm("Write the whole study pack again? This replaces the current notes, viva cards and quiz, and your saved quiz answers for this document.")) return;
+
+        setStarting(true);
+        setError("");
+        try {
+            const res = await api.post(`/documents/${doc.id}/regenerate`, null, { params: { everything } });
+            setDoc(res.data);
+        } catch (err) {
+            setError(errorMessage(err, "Couldn't update the study pack."));
+        } finally {
+            setStarting(false);
         }
     };
 
@@ -203,6 +264,10 @@ function DocumentDetails() {
         );
     }
 
+    const missing = doc.missing_sections || [];
+    const { job } = doc;
+    const failed = job && !writing ? job.sections.filter((s) => !job.written.includes(s)) : [];
+    const busy = starting || writing;
     const tags = (doc.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
 
     const content = {
@@ -210,7 +275,9 @@ function DocumentDetails() {
         notes: <FormattedText text={doc.notes} emptyText="No notes were generated." />,
         keypoints: <FormattedText text={doc.key_points} emptyText="No key points were generated." />,
         viva: <VivaCards text={doc.viva_questions} />,
-        mcqs: <McqQuiz text={doc.mcqs} />,
+        mcqs: doc.quiz?.length
+            ? <Quiz key={doc.quiz[0].id} cards={doc.quiz} />
+            : <McqQuiz text={doc.mcqs} />,
     };
 
     return (
@@ -224,7 +291,7 @@ function DocumentDetails() {
                     <span className="doc-subject">{doc.subject || "General"}</span>
                     <h1>{doc.filename.replace(/\.pdf$/i, "")}</h1>
                     <div className="detail-meta">
-                        <span><i className="bi bi-bookmark"></i> {doc.category}</span>
+                        {doc.category && <span><i className="bi bi-bookmark"></i> {doc.category}</span>}
                         <span><i className="bi bi-file-earmark-text"></i> {doc.pages} pages</span>
                     </div>
                     {tags.length > 0 && (
@@ -241,12 +308,54 @@ function DocumentDetails() {
                     <button className="btn-paper" onClick={downloadNotes} disabled={downloading}>
                         {downloading ? <><span className="spinner" /> Preparing…</> : <><i className="bi bi-download"></i> Download notes PDF</>}
                     </button>
+                    <button className="btn-paper" onClick={() => regenerate(true)} disabled={busy}>
+                        {busy ? <><span className="spinner" /> Writing…</> : <><i className="bi bi-arrow-repeat"></i> Rebuild</>}
+                    </button>
                 </div>
             </header>
 
             {error && (
                 <div className="notice notice-error mb-3" role="alert">
                     <i className="bi bi-exclamation-circle"></i> {error}
+                </div>
+            )}
+
+            {writing && (
+                <div className="notice notice-warn" role="status">
+                    <span className="spinner" />
+                    <div>
+                        The AI is writing your study pack. You can leave this page and come back later.
+                        <ul className="job-steps">
+                            {tabs.filter((t) => job.sections.includes(t.section)).map((t) => (
+                                <li key={t.id} className={job.written.includes(t.section) ? "done" : ""}>
+                                    {job.written.includes(t.section) ? "✓ " : ""}{t.title}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                </div>
+            )}
+
+            {failed.length > 0 && missing.length === 0 && (
+                <div className="notice notice-warn">
+                    <i className="bi bi-exclamation-triangle"></i>
+                    <span>The AI couldn't rewrite {failed.length === 1 ? "one section" : `${failed.length} sections`}, so the old text was kept.</span>
+                </div>
+            )}
+
+            {!writing && missing.length > 0 && (
+                <div className="notice notice-warn notice-action">
+                    <i className="bi bi-exclamation-triangle"></i>
+                    <span>The AI couldn't write {missing.length === 1 ? "one section" : `${missing.length} sections`} of this study pack.</span>
+                    <button className="btn-paper btn-sm" onClick={() => regenerate(false)} disabled={busy}>
+                        {busy ? "Writing…" : "Try again"}
+                    </button>
+                </div>
+            )}
+
+            {doc.coverage_note && (
+                <div className="notice notice-warn">
+                    <i className="bi bi-info-circle"></i> {doc.coverage_note}
                 </div>
             )}
 
@@ -266,7 +375,9 @@ function DocumentDetails() {
             </nav>
 
             <section className="notebook-page" role="tabpanel">
-                {content[active]}
+                {writing && missing.includes(tabs.find((t) => t.id === active).section)
+                    ? <p className="section-writing">The AI is still writing this section…</p>
+                    : content[active]}
             </section>
         </DashboardLayout>
     );

@@ -115,57 +115,10 @@
     color: var(--caramel);
 }
 
-.step-dots {
-    display: flex;
-    gap: 8px;
-    justify-content: center;
-    margin-top: 14px;
-}
-
-.step-dots span {
-    width: 28px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--line);
-    transition: background 0.4s;
-}
-
-.step-dots span.on {
-    background: var(--caramel);
-}
-
 .upload-actions {
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
-}
-
-.upload-success {
-    text-align: center;
-    padding: 24px 8px;
-}
-
-.upload-success .upload-actions {
-    justify-content: center;
-    margin-top: 8px;
-}
-
-.upload-success p {
-    color: var(--ink-soft);
-}
-
-.success-stamp {
-    width: 84px;
-    height: 84px;
-    margin: 0 auto 16px;
-    border-radius: 50%;
-    border: 3px solid var(--sage);
-    color: var(--sage);
-    display: grid;
-    place-items: center;
-    font-size: 2.6rem;
-    transform: rotate(-8deg);
-    background: var(--sage-soft);
 }
 
 .upload-side {

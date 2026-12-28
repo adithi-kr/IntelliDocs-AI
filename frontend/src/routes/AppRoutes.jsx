@@ -7,6 +7,7 @@ import Upload from "../pages/Upload";
 import Documents from "../pages/Documents";
 import DocumentDetails from "../pages/DocumentDetails";
 import Chat from "../pages/Chat";
+import Revision from "../pages/Revision";
 import Settings from "../pages/Settings";
 
 import ProtectedRoute from "../components/ProtectedRoute";
@@ -21,6 +22,7 @@ const protectedPages = [
     ["/upload", Upload],
     ["/documents", Documents],
     ["/documents/:id", DocumentDetails],
+    ["/revision", Revision],
     ["/chat", Chat],
     ["/settings", Settings],
 ];
