@@ -27,21 +27,25 @@ function Dashboard() {
     const { username } = getUser();
     const [documents, setDocuments] = useState([]);
     const [stats, setStats] = useState({ documents: 0, subjects: 0, categories: 0, pages: 0 });
+    const [due, setDue] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [tip] = useState(() => tips[new Date().getDate() % tips.length]);
 
     useEffect(() => {
-        Promise.all([api.get("/documents"), api.get("/dashboard-stats")])
-            .then(([docs, st]) => {
-                setDocuments(docs.data);
+        Promise.all([
+            api.get("/documents", { params: { limit: 6 } }),
+            api.get("/dashboard-stats"),
+            api.get("/revision"),
+        ])
+            .then(([docs, st, revision]) => {
+                setDocuments(docs.data.items);
                 setStats(st.data);
+                setDue(revision.data.due);
             })
             .catch((err) => setError(errorMessage(err, "Couldn't load your desk.")))
             .finally(() => setLoading(false));
     }, []);
-
-    const recent = documents.slice(0, 6);
 
     return (
         <DashboardLayout>
@@ -76,6 +80,14 @@ function Dashboard() {
                 </div>
             )}
 
+            {due > 0 && (
+                <div className="notice notice-warn notice-action mb-4">
+                    <i className="bi bi-arrow-repeat"></i>
+                    <span>{due} question{due === 1 ? " is" : "s are"} due for revision today.</span>
+                    <Link to="/revision" className="btn-paper btn-sm">Start</Link>
+                </div>
+            )}
+
             <section className="stats-grid">
                 <StatsCard title="Documents" value={stats.documents} icon="bi-journals" tone="brown" hint="in your library" />
                 <StatsCard title="Subjects" value={stats.subjects} icon="bi-mortarboard" tone="sage" hint="being covered" />
@@ -100,7 +112,7 @@ function Dashboard() {
                     <div className="doc-grid">
                         {[1, 2, 3].map((n) => <div key={n} className="doc-card skeleton" />)}
                     </div>
-                ) : recent.length === 0 ? (
+                ) : documents.length === 0 ? (
                     <div className="empty-state">
                         <i className="bi bi-journal-plus"></i>
                         <h3>Your shelf is empty</h3>
@@ -109,7 +121,7 @@ function Dashboard() {
                     </div>
                 ) : (
                     <div className="doc-grid">
-                        {recent.map((doc) => <DocumentCard key={doc.id} doc={doc} />)}
+                        {documents.map((doc) => <DocumentCard key={doc.id} doc={doc} />)}
                     </div>
                 )}
             </section>

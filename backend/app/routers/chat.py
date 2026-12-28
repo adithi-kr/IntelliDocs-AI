@@ -1,4 +1,3 @@
-import os
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,9 +8,9 @@ from app.core.deps import get_current_user
 from app.crud import get_document_by_id
 from app.database import get_db
 from app.models.user import User
-from app.routers.documents import stored_file_path
+from app.services.limits import use_one
 from app.services.openrouter_service import AIUnavailable, ask_document
-from app.services.pdf_parser import PAGE_BREAK, extract_text_from_pdf
+from app.services.passages import document_pages
 from app.services.retrieval import find_passages
 
 router = APIRouter(tags=["chat"])
@@ -29,29 +28,6 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = []
 
 
-def document_pages(db: Session, document) -> tuple[list[str], bool]:
-    """The document's text page by page, and whether the page numbers are known."""
-    pages = (document.content or "").split(PAGE_BREAK)
-    if len(pages) == (document.pages or 0):
-        return pages, True
-
-    # Uploaded before page breaks were stored: read the original PDF once more
-    path = stored_file_path(document)
-    if os.path.exists(path):
-        try:
-            data = extract_text_from_pdf(path)
-        except Exception as e:
-            print(f"Couldn't re-read document {document.id}: {e}")
-        else:
-            if data["text"].strip():
-                document.content = data["text"]
-                document.pages = data["pages"]
-                db.commit()
-                return data["text"].split(PAGE_BREAK), True
-
-    return pages, False
-
-
 @router.post("/documents/{document_id}/chat")
 def chat_with_document(
     document_id: int,
@@ -62,6 +38,8 @@ def chat_with_document(
     document = get_document_by_id(db, document_id, user.id)
     if not document:
         raise HTTPException(404, "Document not found.")
+
+    use_one(db, user.id, "questions")
 
     # Keep the last few turns only, so long chats don't blow the prompt size
     recent = request.history[-10:]

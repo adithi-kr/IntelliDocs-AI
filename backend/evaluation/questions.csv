@@ -1,0 +1,41 @@
+file,question,pages
+MODULE4,What problems happen if a database is not normalized?,1
+MODULE4,What is an insertion anomaly?,1
+MODULE4,When is a functional dependency trivial?,2
+MODULE4,How is a partial dependency different from a full one?,2;4
+MODULE4,What are the rules for first normal form?,3
+MODULE4,Why does 2NF only matter for composite keys?,4
+MODULE4,How do I split the enrollment table to get second normal form?,4;5
+MODULE4,What is a transitive dependency?,5;6
+MODULE4,Why are department names repeated for every employee?,6
+MODULE4,How is BCNF stricter than 3NF?,7
+MODULE4,Why is the course advisor table not in BCNF?,7
+MODULE4,Does decomposing into BCNF always preserve dependencies?,8
+MODULE4,When should I choose 3NF over BCNF?,8
+MODULE4,What does ACID stand for?,9
+MODULE4,What goes wrong if isolation is violated?,9
+MODULE4,Which operations conflict with each other?,10
+MODULE4,How do I check whether a schedule is conflict serializable?,10
+MODULE4,What makes a schedule recoverable?,11
+MODULE4,How are cascading aborts avoided?,11;12
+MODULE4,What is the difference between strict and rigorous two phase locking?,12
+MODULE4,How does timestamp ordering work?,12
+MODULE4,Which recovery strategy never needs undo?,13
+MODULE4,Why are logs written before the data?,14
+MODULE4,What are checkpoints used for?,14
+RMIPRNOTES1,How do Redman and Mory define research?,2
+RMIPRNOTES1,What are exploratory studies for?,3;12
+RMIPRNOTES1,What motivates people to do research?,3;4
+RMIPRNOTES1,Applied versus fundamental research,5
+RMIPRNOTES1,What is longitudinal research?,6
+RMIPRNOTES1,Give an example of a museum doing historical research,7
+RMIPRNOTES1,Are the steps in the research process separate from each other?,8
+RMIPRNOTES1,What kinds of sampling can a researcher choose?,9
+RMIPRNOTES1,What makes research good?,10
+RMIPRNOTES1,What should a research design decide?,11
+RMIPRNOTES1,Why do we need a research design?,12
+RMIPRNOTES1,Which design tests a hypothesis with random assignment?,13
+RMIPRNOTES1,What are the components of a research problem?,14
+RMIPRNOTES1,Why should a problem be defined clearly?,15
+RMIPRNOTES1,Who should a researcher discuss the problem with?,16
+RMIPRNOTES1,How can I identify gaps in the literature?,21

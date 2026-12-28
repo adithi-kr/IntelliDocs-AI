@@ -3,6 +3,8 @@ import math
 import re
 from collections import Counter
 
+import snowballstemmer
+
 PASSAGE_CHARS = 1000
 OVERLAP_CHARS = 150
 MAX_PASSAGES = 14
@@ -19,13 +21,13 @@ which who why will with word words would you your
 """.split())
 
 
+_stemmer = snowballstemmer.stemmer("english")
+
+
 def tokenize(text: str) -> list[str]:
+    """Words without endings, so "queries" matches "query" and "locking" matches "lock"."""
     words = re.findall(r"[^\W_]+", text.lower())
-    # crude plural handling, so "trees" matches "tree"
-    return [
-        w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
-        for w in words if w not in STOPWORDS
-    ]
+    return _stemmer.stemWords([w for w in words if w not in STOPWORDS])
 
 
 def evenly_spaced(items: list, count: int) -> list:

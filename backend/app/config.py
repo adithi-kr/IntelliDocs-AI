@@ -34,3 +34,15 @@ FRONTEND_ORIGINS = [
 ] + [o.strip() for o in os.getenv("EXTRA_ORIGINS", "").split(",") if o.strip()]
 
 MAX_UPLOAD_MB = 25
+
+# How much AI each user can use per day, so one person can't spend it all
+DAILY_LIMITS = {
+    "study_packs": int(os.getenv("DAILY_STUDY_PACKS", "20")),
+    "questions": int(os.getenv("DAILY_QUESTIONS", "100")),
+}
+
+# Decides when a new day starts for limits and revision
+TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
+
+# Study packs written at the same time
+JOB_WORKERS = int(os.getenv("JOB_WORKERS", "2"))

@@ -56,8 +56,8 @@ function Chat() {
     const inputRef = useRef(null);
 
     useEffect(() => {
-        api.get("/documents")
-            .then((res) => setDocuments(res.data))
+        api.get("/documents", { params: { limit: 200 } })
+            .then((res) => setDocuments(res.data.items))
             .catch((err) => setLoadError(errorMessage(err, "Couldn't load your documents.")));
     }, []);
 

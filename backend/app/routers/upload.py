@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.config import MAX_UPLOAD_MB, UPLOAD_DIR
 from app.core.deps import get_current_user
-from app.crud import create_document
 from app.database import get_db
-from app.models.user import User
-from app.routers.documents import missing_sections, serialize, stored_file_path
-from app.services.openrouter_service import SECTIONS, generate_study_pack
+from app.models import Document, User
+from app.routers.documents import serialize
+from app.services.jobs import add_job, serialize_job
+from app.services.limits import use_one
+from app.services.openrouter_service import SECTIONS
+from app.services.passages import index_document, stored_file_path
 from app.services.pdf_parser import extract_text_from_pdf
 
 router = APIRouter(tags=["upload"])
@@ -23,27 +25,28 @@ def safe_filename(name: str) -> str:
     return stem.encode()[:200].decode(errors="ignore") + extension
 
 
-# A plain `def` (not `async def`) so FastAPI runs this in a worker thread —
-# the AI calls below are blocking and would otherwise freeze the whole server.
-@router.post("/upload", status_code=201)
+# A plain `def` (not `async def`) so FastAPI runs this in a worker thread and
+# reading a big PDF doesn't freeze the whole server.
+@router.post("/upload", status_code=202)
 def upload_document(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """Save the PDF and queue its study pack. The AI writes it in the background."""
     filename = safe_filename(file.filename or "")
 
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are supported.")
+
+    if (file.size or 0) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"File is larger than {MAX_UPLOAD_MB} MB.")
 
     temp_path = os.path.join(UPLOAD_DIR, f"tmp_{uuid.uuid4().hex}.pdf")
 
     try:
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-
-        if os.path.getsize(temp_path) > MAX_UPLOAD_MB * 1024 * 1024:
-            raise HTTPException(400, f"File is larger than {MAX_UPLOAD_MB} MB.")
 
         try:
             pdf_data = extract_text_from_pdf(temp_path)
@@ -59,31 +62,18 @@ def upload_document(
                 "No text could be read from this PDF (it may be a scanned image).",
             )
 
-        pack = generate_study_pack(text)
+        use_one(db, user.id, "study_packs")
 
-        document = create_document(
-            db,
-            {
-                "user_id": user.id,
-                "filename": filename,
-                **pack,
-                "pages": pages,
-                "content": text,
-            },
-        )
+        document = Document(user_id=user.id, filename=filename, pages=pages, content=text)
+        db.add(document)
+        db.commit()
 
         # Store as "<id>_<name>" so two uploads with the same name never clash
         os.replace(temp_path, stored_file_path(document))
+        index_document(db, document)
+        job = add_job(db, document.id, SECTIONS)
 
-        missing = len(missing_sections(document))
-        ai_status = (
-            "ok" if not missing else "offline" if missing == len(SECTIONS) else "partial"
-        )
-
-        return {
-            "document": serialize(document),
-            "ai_status": ai_status,
-        }
+        return {"document": serialize(document), "job": serialize_job(job)}
 
     finally:
         if os.path.exists(temp_path):

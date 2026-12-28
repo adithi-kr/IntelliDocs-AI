@@ -2,11 +2,13 @@
 import json
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from openai import OpenAI
+from openai import APIConnectionError, APIStatusError, OpenAI
 
 import app.config  # noqa: F401  (loads backend/.env)
+from app.services.quiz import MIN_QUESTIONS, as_text, valid_questions
 from app.services.retrieval import clean_citations, evenly_spaced
 
 MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
@@ -18,12 +20,16 @@ MAX_NOTE_PARTS = 4
 # Kept low so the free plan's rate limit isn't hit
 PARALLEL_CALLS = 3
 
+# Pauses before trying a busy AI again
+RETRY_AFTER = (3, 10)
+
 SECTIONS = ("summary", "notes", "key_points", "viva_questions", "mcqs")
 
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
     api_key=os.getenv("OPENROUTER_API_KEY"),
     timeout=120,
+    max_retries=0,  # generate() decides when to try again
 )
 
 
@@ -31,18 +37,29 @@ class AIUnavailable(Exception):
     """The AI service failed or sent back nothing."""
 
 
-def generate(prompt: str) -> str:
+def is_temporary(error: Exception) -> bool:
+    """Busy or unreachable is worth another try. A wrong key never is."""
+    if isinstance(error, APIStatusError):
+        return error.status_code in (408, 409, 429) or error.status_code >= 500
+    return isinstance(error, APIConnectionError)  # includes timeouts
+
+
+def generate(prompt: str, waits=RETRY_AFTER) -> str:
     """Send one prompt. Returns "" if the AI fails, so callers can retry later."""
-    try:
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.3,
-        )
-        return (response.choices[0].message.content or "").strip()
-    except Exception as e:
-        print(f"OpenRouter error: {e}")
-        return ""
+    for wait in (*waits, None):
+        try:
+            response = client.chat.completions.create(
+                model=MODEL,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.3,
+            )
+            return (response.choices[0].message.content or "").strip()
+        except Exception as e:
+            print(f"OpenRouter error: {e}")
+            if wait is None or not is_temporary(e):
+                break
+            time.sleep(wait)
+    return ""
 
 
 def parse_json(raw):
@@ -57,7 +74,7 @@ def parse_json(raw):
     except json.JSONDecodeError:
         pass
 
-    match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+    match = re.search(r"\{.*\}|\[.*\]", cleaned, re.DOTALL)
     if match:
         try:
             return json.loads(match.group(0))
@@ -100,7 +117,7 @@ def coverage_note(length: int) -> str:
 
 # ---------- Study pack ----------
 
-def generate_summary(text: str) -> dict:
+def write_summary(text: str) -> dict:
     data = parse_json(generate(f"""
 Return ONLY valid JSON.
 
@@ -116,18 +133,18 @@ Summarize this document clearly.
 {sample_text(text)}
 """))
 
-    if not isinstance(data, dict):
-        data = {}
+    if not isinstance(data, dict) or not str(data.get("summary") or "").strip():
+        return {}
 
     tags = data.get("tags") or []
     if isinstance(tags, str):
         tags = tags.split(",")
 
     return {
-        "summary": str(data.get("summary") or "").strip(),
+        "summary": str(data["summary"]).strip(),
         "category": str(data.get("category") or "Education"),
         "subject": str(data.get("subject") or "Unknown"),
-        "tags": [str(t).strip() for t in tags if str(t).strip()][:10],
+        "tags": ",".join([str(t).strip() for t in tags if str(t).strip()][:10]),
     }
 
 
@@ -150,8 +167,8 @@ Document:
 """
 
 
-def key_points_prompt(text: str) -> str:
-    return f"""
+def write_key_points(text: str) -> dict:
+    answer = generate(f"""
 Generate the 10 most important revision points.
 
 Return them as bullet points.
@@ -159,79 +176,94 @@ Return them as bullet points.
 Document:
 
 {sample_text(text)}
-"""
+""")
+    return {"key_points": answer} if answer else {}
 
 
-def mcqs_prompt(text: str) -> str:
-    return f"""
-Generate 10 MCQs.
-
-Each question should contain:
-
-Question
-
-A)
-
-B)
-
-C)
-
-D)
-
-Correct Answer:
-
-Document:
-
-{sample_text(text)}
-"""
-
-
-def viva_prompt(text: str) -> str:
-    return f"""
+def write_viva(text: str) -> dict:
+    answer = generate(f"""
 Generate 10 viva questions with short answers.
 
 Document:
 
 {sample_text(text)}
+""")
+    return {"viva_questions": answer} if answer else {}
+
+
+def write_mcqs(text: str) -> dict:
+    """Ask for the quiz as JSON and check every question before using it."""
+    prompt = f"""
+Generate 10 MCQs from the document.
+
+Return ONLY valid JSON in this shape:
+
+{{
+    "questions":[
+        {{
+            "question":"",
+            "options":["","","",""],
+            "answer":"A",
+            "explanation":""
+        }}
+    ]
+}}
+
+Rules:
+
+- Exactly 4 different options, without letters in front of them.
+- "answer" is A, B, C or D, and only one option is right. Vary which one it is.
+- "explanation" is one short sentence.
+
+Document:
+
+{sample_text(text)}
 """
+    for _ in range(2):  # models sometimes get the format wrong once
+        answer = generate(prompt)
+        if not answer:
+            break
+        questions = valid_questions(parse_json(answer))
+        if len(questions) >= MIN_QUESTIONS:
+            return {"mcqs": as_text(questions), "questions": questions}
+    return {}
 
 
-def generate_study_pack(text: str, sections=SECTIONS) -> dict:
-    """Generate the requested sections side by side.
+WRITERS = {
+    "summary": write_summary,
+    "key_points": write_key_points,
+    "viva_questions": write_viva,
+    "mcqs": write_mcqs,
+}
 
-    A section the AI failed on comes back as "" so it can be retried.
+
+def write_sections(text: str, sections=SECTIONS):
+    """Write sections side by side and yield (name, fields) as each one finishes.
+
+    fields are the document columns to save, or {} if the AI failed on it.
     """
     text = text.replace("\f", "\n")
-    prompts = {
-        "key_points": key_points_prompt,
-        "viva_questions": viva_prompt,
-        "mcqs": mcqs_prompt,
-    }
-    result = {}
 
     with ThreadPoolExecutor(max_workers=PARALLEL_CALLS) as pool:
-        summary = pool.submit(generate_summary, text) if "summary" in sections else None
-
+        waiting = {
+            pool.submit(WRITERS[name], text): name for name in sections if name in WRITERS
+        }
         parts = note_parts(text) if "notes" in sections else []
         notes = [
             pool.submit(generate, notes_prompt(part, i, len(parts)))
             for i, part in enumerate(parts, 1)
         ]
-        others = {
-            name: pool.submit(generate, prompt(text))
-            for name, prompt in prompts.items() if name in sections
-        }
+        waiting.update({future: "notes" for future in notes})
 
-    if summary:
-        result.update(summary.result())
-    if notes:
-        written = [n.result() for n in notes]
-        # Notes with a silent gap are worse than notes you can retry
-        result["notes"] = "\n\n".join(written) if all(written) else ""
-    for name, future in others.items():
-        result[name] = future.result()
-
-    return result
+        for future in as_completed(waiting):
+            name = waiting[future]
+            if name != "notes":
+                yield name, future.result()
+            elif all(n.done() for n in notes) and "notes" in sections:
+                sections = [s for s in sections if s != "notes"]  # yield them once
+                written = [n.result() for n in notes]
+                # Notes with a silent gap are worse than notes you can retry
+                yield "notes", {"notes": "\n\n".join(written)} if all(written) else {}
 
 
 # ---------- Chat ----------
@@ -278,7 +310,7 @@ CONVERSATION HISTORY:
 CURRENT QUESTION:
 
 {question}
-""")
+""", waits=())  # someone is waiting, so fail fast
 
     if not answer:
         raise AIUnavailable

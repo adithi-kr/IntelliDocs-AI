@@ -13,6 +13,7 @@ os.environ.update(
 
 import io  # noqa: E402
 import itertools  # noqa: E402
+import json  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -20,8 +21,16 @@ from reportlab.pdfgen import canvas  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.services import openrouter_service  # noqa: E402
+from app.services.jobs import run_next_job  # noqa: E402
 
 _numbers = itertools.count(1)
+
+
+QUIZ = [
+    {"question": f"Which structure is number {n}?", "options": ["Stack", "Queue", "Tree", "Heap"],
+     "answer": "B", "explanation": "It says so."}
+    for n in range(1, 6)
+]
 
 
 class FakeAI:
@@ -30,14 +39,17 @@ class FakeAI:
     def __init__(self):
         self.prompts = []
         self.fail = lambda prompt: False
+        self.quiz = json.dumps({"questions": QUIZ})
         self.chat_answer = "Stacks are last in, first out [p. 1]."
 
-    def __call__(self, prompt):
+    def __call__(self, prompt, waits=()):
         self.prompts.append(prompt)
         if self.fail(prompt):
             return ""
         if "CURRENT QUESTION" in prompt:
             return self.chat_answer
+        if "MCQs" in prompt:
+            return self.quiz
         if "ONLY valid JSON" in prompt:
             return '```json\n{"summary":"About data","category":"CS","subject":"DSA","tags":["a","b"]}\n```'
         return "Generated text"
@@ -85,10 +97,15 @@ def make_pdf(pages):
 
 @pytest.fixture
 def upload(client, user, ai):
-    def send(pages=("A stack is last in first out.",), name="notes.pdf", data=None, headers=None):
-        return client.post(
+    """Upload a PDF, then do the background work right away unless finish=False."""
+    def send(pages=("A stack is last in first out.",), name="notes.pdf", data=None, headers=None,
+             finish=True):
+        response = client.post(
             "/upload",
             headers=headers or user,
             files={"file": (name, data or make_pdf(pages), "application/pdf")},
         )
+        while finish and run_next_job():
+            pass
+        return response
     return send

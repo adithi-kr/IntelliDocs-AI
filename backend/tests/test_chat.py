@@ -80,3 +80,11 @@ def test_page_numbers_are_recovered_for_older_documents(client, user, upload, ai
     ai.chat_answer = "First in, first out [p. 2]."
     body = ask(client, user, document_id, "What is a queue?").json()
     assert [s["page"] for s in body["sources"]] == [2]
+
+
+def test_word_endings_do_not_matter():
+    pages = [f"Filler text about subject number {n}. " * 40 for n in range(1, 41)]
+    pages[11] = "The scheduler decides how a query is locked. " * 10
+    for question in ("scheduling queries", "locking query"):
+        assert find_passages(pages, question)[0]["page"] <= 12
+        assert 12 in {p["page"] for p in find_passages(pages, question)}
