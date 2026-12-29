@@ -135,13 +135,13 @@ cd ../frontend && npm install
 
 ## Local setup
 
-Create `backend/.env`:
-
 ```bash
 cd backend
-echo "OPENROUTER_API_KEY=your_key_here" > .env
-python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32))" >> .env
+cp .env.example .env
+python -c "import secrets; print(secrets.token_hex(32))"      # use this as SECRET_KEY
 ```
+
+Open `backend/.env` and fill in the two required values:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ This is a small test on short documents: a check for changes, not a general scor
 
 Built by **Adithi K R**, Computer Science student at New Horizon College of Engineering, Bangalore. GitHub: [@adithi-kr](https://github.com/adithi-kr)
 
-Bug reports and suggestions are welcome as [issues](https://github.com/adithi-kr/IntelliDocs-AI/issues). For a code change, open an issue first, keep the pull request to one topic, and make sure `python -m pytest` in `backend` and `npm run lint` in `frontend` pass.
+Bug reports and suggestions are welcome as [issues](https://github.com/adithi-kr/IntelliDocs-AI/issues). For a code change, open an issue first, keep the pull request to one topic, and make sure `python -m pytest` in `backend` and `npm run lint` in `frontend` pass. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
